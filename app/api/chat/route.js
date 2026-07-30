@@ -50,7 +50,7 @@ export async function POST(req) {
   const { messages } = await req.json();
 
   const model = genAI.getGenerativeModel({
-    model: "gemini-flash-latest",
+    model: "gemini-flash-lite-latest",
     tools,
   });
 
