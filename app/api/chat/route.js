@@ -47,39 +47,52 @@ function runTool(name, args) {
 }
 
 export async function POST(req) {
-  const { messages } = await req.json();
+  try {
+    const { messages } = await req.json();
 
-  const model = genAI.getGenerativeModel({
-    model: "gemini-flash-lite-latest",
-    tools,
-  });
+    const model = genAI.getGenerativeModel({
+      model: "gemini-flash-lite-latest",
+      tools,
+    });
 
-  const history = messages.slice(0, -1).map((m) => ({
-    role: m.role === "user" ? "user" : "model",
-    parts: [{ text: m.content }],
-  }));
-  const lastMessage = messages[messages.length - 1].content;
-
-  const chat = model.startChat({ history });
-  let result = await chat.sendMessage(lastMessage);
-
-  for (let i = 0; i < 5; i++) {
-    const calls = result.response.functionCalls();
-
-    if (!calls || calls.length === 0) {
-      break;
-    }
-
-    const responses = calls.map((call) => ({
-      functionResponse: {
-        name: call.name,
-        response: { result: runTool(call.name, call.args) },
-      },
+    let contents = messages.map((m) => ({
+      role: m.role === "user" ? "user" : "model",
+      parts: [{ text: m.content }],
     }));
 
-    result = await chat.sendMessage(responses);
-  }
+    let finalText = "";
 
-  const finalText = result.response.text();
-  return Response.json({ reply: finalText || "Sorry, I couldn't complete that." });
+    for (let i = 0; i < 3; i++) {
+      const result = await model.generateContent({ contents });
+      const response = result.response;
+      const calls = response.functionCalls();
+
+      if (!calls || calls.length === 0) {
+        finalText = response.text();
+        break;
+      }
+
+      contents.push({
+        role: "model",
+        parts: calls.map((call) => ({
+          functionCall: { name: call.name, args: call.args },
+        })),
+      });
+
+      contents.push({
+        role: "user",
+        parts: calls.map((call) => ({
+          functionResponse: {
+            name: call.name,
+            response: { result: runTool(call.name, call.args) },
+          },
+        })),
+      });
+    }
+
+    return Response.json({ reply: finalText || "Sorry, I couldn't complete that." });
+  } catch (error) {
+    console.error("Error:", error);
+    return Response.json({ reply: "Sorry, something went wrong. Please try again." });
+  }
 }
